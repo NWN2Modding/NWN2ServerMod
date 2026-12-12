@@ -78,6 +78,9 @@ plugins:
   - C:/SomePath/To/MyPlugin.dll
 log_player_identities: true
 master_server: true
+master_servers:
+  - nwn2.mst.valhallalegends.com
+discord: https://discord.gg/YourInvite
 restart_on_exit: true
 restart_delay: 5
 stop_timeout: 180
@@ -175,18 +178,70 @@ once. If the lookup fails the loader log says so and nothing else is affected.
 
 ### master_server (optional)
 
-If `true`, the server checks in with the NWN2 master server (`nwn2.mst.valhallalegends.com`) so
-NWNScry and the other server lists show it. Defaults to `true`; set it to `false` to keep the server
-off the lists.
+If `true`, the server checks in with the NWN2 master server (`nwn2.mst.valhallalegends.com`, or
+those in `master_servers`) so NWNScry and the other server lists show it. Defaults to `true`; set it
+to `false` to keep the server off the lists.
 
 1.23 servers got this from xp_bugfix, which sent the server's own master server check-in to
 Skywing's master. EE no longer sends that check-in, though it still answers the master's queries.
-The loader sends it instead: the game port, every 5 minutes, from the first UDP port the server
-binds. The master then queries the server directly, so that port has to be reachable from outside,
-which it already is for players.
+The loader sends it instead: the game port, every 5 minutes. The master then queries the server
+directly, so that port has to be reachable from outside, which it already is for players.
+
+The port is the one the game socket is bound to last. With `-port`, EE binds its default 5121
+first and then binds again at the `-port` value, so the port checked in is the `-port` value:
 
 ```
-master_server: game port 5121; checking in with nwn2.mst.valhallalegends.com every 5 minutes.
+master_server: game socket bound to port 5121.
+master_server: game socket bound to port 5122.
+master_server: game port 5122; checking in with nwn2.mst.valhallalegends.com every 5 minutes.
+```
+
+The master remembers servers by IP and port, not by module. It keeps querying any address that
+answers, and for 7 days after an address goes quiet it still checks it hourly, listing it again if
+it answers. So with `false`, the server also ignores the master's queries (as NWNX4's xp_bugfix did
+through its reflector), and players' queries are still answered. An address the master already
+knew, say from a listed module that used this port before, shows as offline within 5 minutes and
+stays that way:
+
+```
+master_server: off; not checking in, and ignoring the master server's queries.
+master_server: ignored a query from the master server; it will list the server as offline.
+```
+
+### master_servers (optional)
+
+The master servers to check in with, each `host` or `host:port` (6121 if left out). One name or a
+list; IPv4 only. Defaults to Skywing's alone. A list replaces the default, so keep Skywing's in it
+to stay on NWNScry:
+
+```yaml
+master_servers:
+  - nwn2.mst.valhallalegends.com
+  - list.example.org:6121
+```
+
+A master that takes reports asks for one after each check-in, and the loader answers that the
+server is EE, with the list fields below. Skywing's master never asks and is sent the check-in
+only. The log says so the first time a master asks:
+
+```
+master_server: a list that asks is told this is an EE server with discord https://discord.gg/YourInvite.
+master_server: list.example.org takes reports; listed there as an EE server with discord https://discord.gg/YourInvite.
+```
+
+With `master_server: false`, queries from these masters' ports are ignored as well.
+
+### discord (optional)
+
+The server's Discord invite, for lists that show one: the link (`https://discord.gg/YourInvite`) or
+the bare code. Leave it out to list no invite.
+
+It is read again at every check-in, so a changed invite reaches the lists within 5 minutes with no
+restart. If the file can't be read just then, the last value stays. Nothing else in the config is
+read again.
+
+```
+master_server: the config changed; now reporting discord https://discord.gg/NewInvite.
 ```
 
 ### restart_on_exit (optional, service only)

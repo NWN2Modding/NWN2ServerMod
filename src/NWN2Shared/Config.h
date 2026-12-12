@@ -40,8 +40,14 @@ struct Config
     /// <summary>If <see langword="true"/>, the loader logs each connecting player's platform identity - the platform user id that replaces the pre-EE CD key - and scripts can read it. Defaults to <see langword="true"/>.</summary>
     std::optional<bool> log_player_identities;
 
-    /// <summary>If <see langword="true"/>, the server checks in with the NWN2 master server so NWNScry and the other server lists show it, like xp_bugfix did. Defaults to <see langword="true"/>.</summary>
+    /// <summary>If <see langword="true"/>, the server checks in with the NWN2 master server so NWNScry and the other server lists show it, like xp_bugfix did. If <see langword="false"/>, it also ignores the master server's queries, so the lists drop it. Defaults to <see langword="true"/>.</summary>
     std::optional<bool> master_server;
+
+    /// <summary>The master servers to check in with, each <c>host</c> or <c>host:port</c> (6121 if left out). One name or a list. Defaults to Skywing's, <c>nwn2.mst.valhallalegends.com</c>.</summary>
+    std::optional<std::vector<std::string>> master_servers;
+
+    /// <summary>The server's Discord invite, as a link or the bare code, for server lists that show one. Read again at every check-in, so it can be edited while the server runs.</summary>
+    std::optional<std::string> discord;
 
     /// <summary>Service only: restart the server whenever it exits. Defaults to <see langword="true"/>.</summary>
     std::optional<bool> restart_on_exit;
@@ -89,6 +95,8 @@ struct YAML::convert<Config>
         node["fast_module_load"] = c.fast_module_load;
         node["log_player_identities"] = c.log_player_identities;
         node["master_server"] = c.master_server;
+        node["master_servers"] = c.master_servers;
+        node["discord"] = c.discord;
         node["restart_on_exit"] = c.restart_on_exit;
         node["restart_delay"] = c.restart_delay;
         node["stop_timeout"] = c.stop_timeout;
@@ -122,6 +130,15 @@ struct YAML::convert<Config>
         c.fast_module_load = node["fast_module_load"].as<std::optional<bool>>(std::nullopt);
         c.log_player_identities = node["log_player_identities"].as<std::optional<bool>>(std::nullopt);
         c.master_server = node["master_server"].as<std::optional<bool>>(std::nullopt);
+        if (node["master_servers"] && node["master_servers"].IsScalar())
+        {
+            c.master_servers = std::vector<std::string>{ node["master_servers"].as<std::string>() };
+        }
+        else
+        {
+            c.master_servers = node["master_servers"].as<std::optional<std::vector<std::string>>>(std::nullopt);
+        }
+        c.discord = node["discord"].as<std::optional<std::string>>(std::nullopt);
         c.restart_on_exit = node["restart_on_exit"].as<std::optional<bool>>(std::nullopt);
         c.restart_delay = node["restart_delay"].as<std::optional<int>>(std::nullopt);
         c.stop_timeout = node["stop_timeout"].as<std::optional<int>>(std::nullopt);

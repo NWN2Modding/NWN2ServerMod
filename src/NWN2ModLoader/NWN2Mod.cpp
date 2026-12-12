@@ -116,11 +116,9 @@ std::expected<void, uint32_t> NWN2Mod::Initialize()
         nwn2mod::PlayerIdentity::Install(_Logger);
     }
 
-    // EE doesn't check in with the master server, so NWNScry never sees it. See MasterServer.h.
-    if (_Config.master_server.value_or(true))
-    {
-        nwn2mod::MasterServer::Install(_Logger);
-    }
+    // EE doesn't check in with the master server, so NWNScry never sees it, but it does answer the
+    // master's queries, so an unlisted server has to ignore them. See MasterServer.h.
+    nwn2mod::MasterServer::Install(_Logger, _Config, _ConfigPath);
 
     FixPasswordChecks();
 
@@ -180,6 +178,7 @@ std::expected<void, uint32_t> NWN2Mod::Initialize(std::wstring_view configPath)
     auto config = *configResult;
 
     Current = std::make_unique<NWN2Mod>(config);
+    Current->_ConfigPath = configPath;
     return Current->Initialize();
 }
 std::expected<void, std::string> NWN2Mod::DoHooks()
