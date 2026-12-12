@@ -43,7 +43,7 @@ struct Config
     /// <summary>If <see langword="true"/>, the server checks in with the NWN2 master server so NWNScry and the other server lists show it, like xp_bugfix did. If <see langword="false"/>, it also ignores the master server's queries, so the lists drop it. Defaults to <see langword="true"/>.</summary>
     std::optional<bool> master_server;
 
-    /// <summary>The master servers to check in with, each <c>host</c> or <c>host:port</c> (6121 if left out). One name or a list. Defaults to Skywing's, <c>nwn2.mst.valhallalegends.com</c>.</summary>
+    /// <summary>The master servers to check in with, each <c>host</c> or <c>host:port</c> (6121 if left out). One name or a list. Defaults to <c>list.sundren.duckdns.org</c>, <c>servers.nwn2legends.com</c> and Skywing's, <c>nwn2.mst.valhallalegends.com</c>.</summary>
     std::optional<std::vector<std::string>> master_servers;
 
     /// <summary>The server's Discord invite, as a link or the bare code, for server lists that show one. Read again at every check-in, so it can be edited while the server runs.</summary>

@@ -23,7 +23,13 @@
 
 namespace
 {
-    constexpr const char* kDefaultMaster = "nwn2.mst.valhallalegends.com";
+    // The two that take reports, then Skywing's, which NWNScry reads. Skywing's never asks for a
+    // report, so it goes last: the wait for one holds up nobody.
+    constexpr const char* kDefaultMasters[] = {
+        "list.sundren.duckdns.org",
+        "servers.nwn2legends.com",
+        "nwn2.mst.valhallalegends.com",
+    };
     constexpr uint16_t kMasterPort = 6121;
     constexpr DWORD kReplyWaitMs = 2000;
     constexpr int kMaxReplies = 4;
@@ -420,7 +426,8 @@ namespace
         g_masters.clear();
         g_masterPorts = { kMasterPort };
 
-        for (const std::string& entry : config.master_servers.value_or(std::vector<std::string>{ kDefaultMaster }))
+        for (const std::string& entry : config.master_servers.value_or(
+                 std::vector<std::string>(std::begin(kDefaultMasters), std::end(kDefaultMasters))))
         {
             Master master;
             uint16_t port = 0;
