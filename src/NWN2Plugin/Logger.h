@@ -229,10 +229,12 @@ public:
 
         std::string msg = std::format(fmt, std::forward<Args>(args)...);
 
-        auto now = std::chrono::system_clock::now();
+        // Local time, as the server's own logs use. UtcOffset() gives the offset.
+        SYSTEMTIME now;
+        ::GetLocalTime(&now);
 
-        std::string logLine = std::format("[{:%Y-%m-%d %H:%M:%S}] [{}] {}\n",
-            now,
+        std::string logLine = std::format("[{:04}-{:02}-{:02} {:02}:{:02}:{:02}] [{}] {}\n",
+            now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
             LevelToString(level),
             msg);
 
@@ -264,6 +266,24 @@ public:
             auto debugLine = ToWString(logLine);
             OutputDebugStringW(debugLine.c_str());
         }
+    }
+
+    /// <summary>The local time zone's current offset from UTC, as <c>"+HH:MM"</c> or <c>"-HH:MM"</c>.</summary>
+    static std::string UtcOffset()
+    {
+        FILETIME utc, local;
+        ::GetSystemTimeAsFileTime(&utc);
+        if (!::FileTimeToLocalFileTime(&utc, &local))
+        {
+            return "+00:00";
+        }
+
+        auto ticks = [](const FILETIME& t) {
+            return static_cast<int64_t>((static_cast<uint64_t>(t.dwHighDateTime) << 32) | t.dwLowDateTime);
+        };
+        const int64_t minutes = (ticks(local) - ticks(utc)) / 600'000'000;   // 100 ns ticks
+        const int64_t magnitude = minutes < 0 ? -minutes : minutes;
+        return std::format("{}{:02}:{:02}", minutes < 0 ? '-' : '+', magnitude / 60, magnitude % 60);
     }
 
     /// <summary>Formats a source location as <c>"file:line"</c>, for use in log messages.</summary>

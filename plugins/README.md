@@ -42,6 +42,7 @@ plugins:
   - "C:/path/to/xp_profiler.dll"
   - "C:/path/to/xp_pickpocket.dll"
   - "C:/path/to/xp_objectattributes.dll"
+  - "C:/path/to/xp_bugfix.dll"
 ```
 
 `xp_sqlite` and `xp_mysql` both register as `SQL`, so load one or the other - or change `class` in
@@ -402,3 +403,251 @@ the engine's own accessor, which is in `common/EngineAccess.h` and reusable by o
 
 Every write is bounds-checked first and reports failure rather than guessing: the offsets are only
 known to hold for the builds this was developed against.
+---
+
+## xp_bugfix
+
+Server bugfixes and patches. Registers as **`BUGFIX`**, as upstream, so `nwnx_bugfix.nss` keeps
+working.
+
+Upstream is a collection of independent patches, each switched by an ini key. This port brings them
+over one at a time; every fix is **off unless its key is set** in `xp_bugfix.yml`, and a fix that
+cannot verify the code it patches logs why and leaves the server stock.
+
+| Upstream | Here | Status |
+| --- | --- | --- |
+| `NullDerefCrash2`, `6`, `7`, `8`, `10`, `11`, `12`, `CalcPositionLoop0/1`, `CheckUncompress0` | `crash_fixes` (true/false) | ported; `NullDerefCrash9` and `CheckUncompress1` are fixed in EE x64 |
+| `ResolveSafeProjectile`, `FindFace`/`IsValid`, Pathfinder `ClearPath`, spell list counters, `UnpossessFamiliar` | `crash_fixes` | ported; the rest-in-transit, `CalcPath2` and hash table fixes are not needed on EE x64 |
+| `InitialAttachmentPointCount` | `initial_attachment_point_count` (1..15, 0 = stock 16) | ported |
+| `InitialAreaAABBCount` | `initial_area_aabb_count` (1..1999, 0 = stock 2000) | ported |
+| `DatabaseBufferCount` | - | not applicable: EE's campaign database is SQLite |
+| `XP_BUGFIX_GAMEOBJARRAY_HOOK` (replacement object table) | `object_cache_bits` (15..24, 0 = off) | ported, as a cache |
+| `XP_BUGFIX_LAZY_ITEM_AI_HANDLING` | `lazy_item_ai` (true/false) | ported |
+| `AIUpdateThrottle` | `ai_update_throttle` (ms, 0 = off) | ported |
+| `XP_BUGFIX_SERVERAI_USES_POINTERS` | - | not ported, see below |
+| AuroraServerNWScript's null `RunScriptCallback` | `discard_scripts_run` (true/false) | ported |
+| `GetClientObjectByClientId` and `HasFeat` patches | `fast_client_lookup` (true/false) | ported |
+| `FacingPrecision` | `facing_precision` (0.5..1, 0 = stock 0.95) | ported |
+
+The object table, lazy items and pointer list were compile-time switches upstream, always on in
+srv1's build; here each has a key.
+They install in the order listed, and each one works without the others.
+
+`stats_seconds` (default 60, 0 for never) sets how often a fix that keeps statistics writes a
+summary line to `xp_bugfix.log`. When the server shuts down, each installed fix also logs its totals
+since start, at the server's "Application Shutting Down" line. `log_level` and `log_max_file_size`
+work as in every other port.
+
+Neither function in `nwnx_bugfix.nss` is ported yet: `GetIsTLSEnabled` always returns `FALSE` -
+TLS rode on upstream's replacement net layer, which does not exist for EE - and
+`SetGameObjectUpdateTime` is logged once and ignored.
+
+### crash_fixes
+
+Upstream's null-dereference guards. Each one tests a pointer the stock code uses unchecked and, if
+it is NULL, takes a failure path the same function already has. Each is logged once when it first
+fires and then at most once a minute with a running count, as `crash avoided: <name> - ...`.
+Ported so far:
+
+| Name | Upstream | When the stock server crashes | What happens instead |
+| --- | --- | --- | --- |
+| `InventoryUnequip` | #6 | a client sends an unequip while it has no game object (not yet zoned in, or leaving) | the handler's own "unequip failed" reply |
+| `LevelUpBadFeat` | #10 | a level-up names a feat id `feat.2da` does not define - a hostile client, or a character from before a hak change | the level-up fails with the code `ValidateLevelUp` already uses for invalid level-ups; the log names the feat id |
+| `LevelUpNoLuo` | #12 | a level-up message names a level-up object the player does not have | the bookkeeping for it is skipped, as upstream |
+| `ExchangeItem` | #7 | `ActionGiveItem` or `ActionTakeItem` runs on something that is not an object - an area or the module | the command returns as it does for a missing item |
+| `AcquireItem` | #8 | an item that is not a container is asked to take another item | the acquisition fails |
+| `DropTurdAutomap` | #11 | a player leaves while their creature has no automap data | the TURD is left without an automap |
+| `UpdateCollider` | #2 | a collider has no AABB manager - "tends to happen when a creature dies while polymorphed" | the collider is not updated that time |
+| `NetFrameLength` | `CheckUncompress0` | a peer sends a frame whose message headers claim more bytes than the frame holds - no login needed. Stock reads past the frame, then underflows its byte count and crashes; a length near 4 GB wraps to 0 and hangs it | the rest of that frame is dropped and the frame consumed as usual |
+| `PathfinderList` | `CalcPositionLoop0/1` | a pathfinding search's node list is broken - a node went back to the pool while still in use. Stock then hangs on a loop or crashes on NULL or the pool's free list | the walk stops; the log says which (1 loop, 2 NULL, 3 free list, 4 no tail) |
+| `OutOfAmmo` | `ResolveSafeProjectile` | a ranged attack resolves with the ammunition slot empty | the function returns |
+| `WalkmeshIndex` | `FindFace` hook | a point on or past the area's edge gives a tile index outside the tile grid, in `FindFace` or `IsValid` | that tile is skipped; the log gives the index |
+
+Three more change code in place and have nothing to report when they act:
+
+| Name | Upstream | Stock | Now |
+| --- | --- | --- | --- |
+| `PathfinderUnqueue` | `Pathfinder_ClearPath`/`Dtor_PatchJmp` | a pathfinder destroyed mid-search stays on the global work queues - the cause of the broken lists `PathfinderList` guards | `ClearPath` always unqueues it |
+| `SpellListCount` | the known-spell and spell-slot patches | a spell list with 256 or more entries loops forever while a player's update is built | the four 8-bit counters are 32-bit |
+| `FamiliarAutomap` | `UnpossessFamiliar_DisableAutoMapCopy` | unpossessing a familiar copies its automap over the master's without checking the sizes match | the copy is skipped |
+
+Upstream's #9 (`GetItemPtrInRepository`) is not ported: EE's x64 build already tests the pointer.
+
+`PathfinderList` replaces the stock walk rather than guarding it. Upstream detected loops with a
+`std::set` of every node visited, allocating on every pathfinding search; this uses Brent's cycle
+detection - two pointers and no allocation.
+
+`NetFrameLength` covers both of EE's transports (UDP and AML), whose net layer is a rewrite of the
+one upstream patched. Upstream's second net-layer check, an unchecked zlib result, is already fixed
+in EE: its `UncompressMessage` checks the header, caps the size at 4 MB, retries once with a bigger
+buffer, and drops the message itself on failure.
+
+The first two can be triggered from a client. On x64, `ValidateLevelUp` inlines the feat lookup and
+leaves the feat pointer unset rather than NULL when the id is bad, so that fix repeats the lookup's
+three checks instead of testing a pointer.
+
+### initial_attachment_point_count and initial_area_aabb_count
+
+Two allocation sizes, each one constant in the server's code. Both arrays grow when they fill, so a
+smaller start changes when memory is allocated, not whether it is.
+
+- **Attachment points.** Every game object - including the placed effects, lights and environment
+  objects that make up most of a world - allocates room for 16 attachment points with its first,
+  "Base". Upstream found that only clients use any past the base one. At 72 bytes each on x64,
+  `1` saves 1,080 bytes a game object.
+- **Area AABBs.** Each area allocates its collision AABB manager with room for 2,000 boxes, 136 bytes
+  each on x64 - 272 KB an area. The server grows it by 200 whenever an area needs more; `100` is
+  upstream's default.
+
+Upstream's third memory setting, `DatabaseBufferCount`, capped CodeBase's buffer pool in the
+campaign database. EE's 64-bit server has no CodeBase - its campaign database is SQLite, and it
+migrates old CodeBase files the first time it opens them - so there is nothing to port.
+
+### object_cache_bits
+
+The engine finds an object from its id through a hash table with 4,096 buckets per half. A world
+with ~184,000 objects has chains ~45 long, and on srv2 walking them was 65% of the main thread,
+almost all of it at a few sites: the AI list loop, `GetAreaByGameObjectID`, and two walks over an
+area's object list in `CNWSCreature::UpdateVisibleList`.
+
+Upstream kept a second table of its own with 16M buckets. This keeps a direct-mapped cache instead
+- 2^n entries of 8 bytes, 2 MB at the default 18 - in front of those sites, the inactive AI pass
+(`UpdateStatePostProcess`, as upstream), and the 13 `Get*ByGameObjectID` functions. An entry holds
+the object pointer and the id's high bits, so a hit is one read; a miss walks the chain exactly as
+the engine does and remembers the result.
+
+A table node's object is set once, when the node is created, so an entry is right until the
+engine frees that node. Every removal from the table - `Delete`, both `DeleteAll` variants and the
+inlined deletes elsewhere - returns the node to one dedicated pool through
+`NWN2_MemoryPool::Free`, so that import is hooked and drops the freed id from the cache. Ids with
+bit 31 set are never cached.
+
+The AI list loop visits its list in order and every object it touches is a cache miss, so that
+site also asks the processor for the entries a few places ahead. This changes no result.
+
+Every other lookup in the server still walks the stock chain. The summary lines look like this
+(numbers illustrative):
+
+```
+object cache, last 60 s: 3124800 lookups; 99.98% of existing ids from the cache, 512 walked and
+cached; 40 not in the table, 12 OBJECT_INVALID, 0 uncacheable (bit 31); 37 evicted by the engine
+freeing the node
+object cache, last 60 s, not in the table by site: Get*ByGameObjectID +0x4FB610 40
+object cache, last 60 s, ids not in the table: 3 distinct; most often 0x0001A2B3 x30, ...;
+Get*ByGameObjectID callers +0x7A1234 x30, ...
+object cache, last 60 s, last script started before each of those lookups: my_aura_hb x30
+```
+
+The lines after the first appear only when a lookup was for an id not in the table. They show which
+site asked, the ids, for the `Get*ByGameObjectID` functions the calling code's offset in
+`nwn2server64.exe`, and (with `discard_scripts_run` on) the script that had most recently started.
+
+### lazy_item_ai
+
+Stock, every item joins `CServerAIMaster`'s list when it is created, and costs a lookup every frame
+for an AIUpdate that does nothing unless the item has effects to update. With this on, an item joins
+the first time it gets an effect that needs updating. Item property and damage resistance effects
+that are not temporary never expire and are not counted, as upstream. Items are never taken off
+the list again, also as upstream.
+
+It logs a line when its counts change, at most once every `stats_seconds` (numbers illustrative):
+
+```
+lazy item AI, since start: 13222 items created off the AI list, 41 joined it on their first
+effect; AI list 8791 objects | 57 effects on items needed updates, 12904 did not
+```
+
+### ai_update_throttle
+
+Caps how long one server frame spends walking `CServerAIMaster`'s object list, and carries the rest
+over to the next frame. Every object is still updated, once per full sweep; players,
+player-controlled creatures and anything in a conversation are never deferred.
+
+The summary line shows whether it is doing anything (numbers illustrative):
+
+```
+last 60 s: 1342 frames, 44.7 ms apart on average, 61.2 ms at most; budget hit in 1290 | AI list
+52113 objects; per frame 18402 processed, 33711 deferred, 3 exempt | full sweep every 2.8 frames
+```
+
+**It bounds frame time; on its own it does not lower CPU.** EE's main loop runs frames back to
+back with only `Sleep(0)` between them, so shorter frames just mean more of them - and more frequent
+network handling, client updates and player AIUpdates.
+
+`long_frame_ms` (default 300, 0 for never) adds a line for any gap that long between frames:
+
+```
+long frame: 1359.9 ms between AI list starts. The thread ran for 31.2 ms of it (15.6 in the
+kernel). The AI list walk took about 16 ms (8806 objects, 212 AIUpdates). 41 scripts started; the
+longest stretch without one starting was 1224 ms, after 'my_sql_save'.
+```
+
+A thread that ran for a small part of the gap was kept off the processor or was waiting, on the
+disk or on a call such as a database query; the script named is the one that was running through
+the longest wait. The script counts need `discard_scripts_run`.
+
+### discard_scripts_run
+
+From Skywing's AuroraServerNWScript, not xp_bugfix. Stock, every script that runs appends its name
+to a debug string in `CServerAIMaster`, cleared only before AI updates in areas with players. With
+no players on it grows without limit, and every append copies the whole string, so an empty
+server gets slower the longer it is up. AuroraServerNWScript replaces the callback with an empty
+one; so does this. The only reader is a debug-only feedback message.
+
+Upstream swaps the command implementer's vtable pointer for a copy; this replaces the one slot in
+place.
+
+### fast_client_lookup
+
+Two upstream patches for servers with players on.
+
+`GetClientObjectByObjectId` finds the player who owns an object id, and 236 places call it. Stock,
+for every connected player it looks that player's object up in the object table, twice, to compare
+an id the player already stores. This compares the two stored ids directly, as upstream. One
+difference from stock, also as upstream: a player whose object is no longer in the table still
+matches.
+
+`HasFeat` called that function on every feat check, for NPCs too, to ask whether the owning player
+has the expansion a feat came from. Upstream drops the check; EE ships every expansion.
+
+### facing_precision
+
+A creature's facing is sent to a client when the dot product of its facing and the last one sent
+falls below this. Stock is 0.95, about 18 degrees; upstream's default 0.999 is about 2.5 and keeps
+client and server in step after WASD movement, at the cost of more updates.
+
+Upstream overwrites the constant. On x64 it is shared with unrelated code, so the three loads in
+`ComputeUpdateRequired` are pointed at a value of the plugin's own.
+
+### Changes from NWNX4
+
+`XP_BUGFIX_SERVERAI_USES_POINTERS` stored object pointers in `CServerAIMaster`'s list in place of
+ids, so the AI loop needed no lookup at all. It is not ported: the list's slots are 4 bytes and a
+pointer is 8 on x64, so it cannot be done in place, and with the object cache the loop's lookup is
+already a cache read and a node read - all a parallel pointer list would save, at the cost of hooking
+every add, remove and reorder of the list.
+
+For `ai_update_throttle`:
+
+Upstream vetoed AIUpdate for each object once the time ran out, and sorted the list so skipped
+objects went first next frame. Neither half carries over:
+
+- The sort needs object pointers in the list and a per-object counter in engine padding, both of
+  which come from other upstream patches. Stock, the list holds object ids.
+- On 32-bit with upstream's object table, reaching an object was nearly free, so vetoing AIUpdate
+  saved the time. Here the cost is the lookup itself - every iteration walks the engine's
+  4,096-bucket object table before it can even ask whether the object's area is active.
+
+So this version decides at the top of the loop, before the lookup, and keeps fairness with a
+round-robin cursor instead of a sort. Exemptions are learned at the AIUpdate call itself, so a newly
+arrived player or a newly started conversation is exempt from the first time the sweep reaches it.
+
+The budget is measured with `QueryPerformanceCounter` over the AI list only. Upstream used
+`GetTickCount` from the start of `UpdateState`, which ticks every ~15.6 ms - its 32 meant 32-47.
+`GetTickCount64` is still read first, for every object: while it shows the budget cannot have run
+out, the precise clock is not read at all.
+
+Upstream's `__declspec(naked)` patches cannot be compiled on x64, so the trampolines are emitted as
+machine code at runtime (`CodePatch.h`), one commented instruction per line. Everything is found by
+byte pattern and verified byte for byte before anything is written, and the exemption offsets are
+read out of the engine's own `GetIsPC` and `IsInConversation` rather than hardcoded.

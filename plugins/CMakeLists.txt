@@ -50,6 +50,10 @@ add_subdirectory(xp_sqlite)
 add_subdirectory(xp_funcs)
 add_subdirectory(xp_objectattributes)
 
+# xp_bugfix patches mid-function and builds its own trampolines, so unlike xp_profiler it does not
+# need Detours.
+add_subdirectory(xp_bugfix)
+
 # xp_profiler attaches its own detour, so it needs Detours. The loader checkout already builds it;
 # reuse that rather than keeping a second copy, the same way yaml-cpp is handled above.
 if(TARGET Detours)
