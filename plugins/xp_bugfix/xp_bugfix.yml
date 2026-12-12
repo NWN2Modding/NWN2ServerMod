@@ -1,0 +1,70 @@
+# xp_bugfix: server bugfixes and patches, ported from NWNX4.
+#
+# Every fix is off unless its key is set. A fix that cannot verify the server code it patches logs
+# why, and leaves the server stock.
+
+# Upstream's null-dereference guards: each catches a NULL the stock server would crash on and takes
+# the failure path the function already has. Logged as "crash avoided" when one fires. Upstream had
+# no switch for them; here, like every fix, they are off unless this is true.
+crash_fixes: true
+
+# Upstream's InitialAttachmentPointCount. How many attachment points a game object allocates on its
+# first one; stock is 16, at 72 bytes each. Only clients use anything past the base point, and the
+# array grows if one is needed. 1..15; 0 leaves the stock 16.
+initial_attachment_point_count: 1
+
+# Upstream's InitialAreaAABBCount. How many collision boxes an area allocates when it is created;
+# stock is 2000, at 136 bytes each (272 KB an area). The server grows it by 200 whenever an area
+# needs more. 1..1999; 0 leaves the stock 2000.
+initial_area_aabb_count: 100
+
+# (Upstream's DatabaseBufferCount has no equivalent: EE's x64 campaign database is SQLite.)
+
+# Upstream's replacement object table. A cache of 2^n entries in front of the engine's own
+# 4,096-bucket object table, used by the hottest lookups: the AI list, GetAreaByGameObjectID and
+# its siblings, and the area object list walks. 8 bytes an entry: 18 is 2 MB and covers 262,144
+# object ids without two sharing an entry; ids are issued from 0, so size it to the highest id
+# your world reaches rather than to the object count. 15..24; 0 leaves lookups stock.
+object_cache_bits: 18
+
+# Upstream's lazy item AI handling. Stock, every item joins the AI list when it is created and costs
+# a lookup every frame; with this, an item joins on the first effect that needs updating, which
+# most never get. srv1 runs upstream's version.
+lazy_item_ai: true
+
+# Upstream's AIUpdateThrottle. The most milliseconds one server frame may spend walking the AI
+# object list; whatever is left is carried over to the next frame, so every object is still
+# updated, just spread across frames. Players and anything in a conversation are never deferred.
+#
+# 0 leaves the loop exactly as stock. srv1 runs upstream with 32.
+ai_update_throttle: 32
+
+# With the throttle on, a gap this long between frames gets a line in the log saying how much of
+# it the server's thread actually ran for. 0 for never.
+long_frame_ms: 300
+
+# From Skywing's AuroraServerNWScript, which srv1 runs. Stock, every script run appends its name to
+# a debug string that is only cleared while players are on, so an empty server slows down the
+# longer it is up. This stops the recording; only a debug-only feedback message read it.
+discard_scripts_run: true
+
+# Upstream's GetClientObjectByClientId and HasFeat patches. Stock, finding the player who owns an
+# object walks the object table twice per connected player, and every feat check does it. This
+# compares the ids each player already stores, and drops HasFeat's expansion check (EE ships every
+# expansion).
+fast_client_lookup: true
+
+# Upstream's FacingPrecision. A creature's facing is sent to clients when it has turned past this
+# (a dot product: stock 0.95 is about 18 degrees, 0.999 about 2.5). Higher keeps client and server
+# in step after WASD movement, for more updates. srv1 runs 0.999. 0 leaves it stock.
+facing_precision: 0.999
+
+# How often fixes that keep statistics write a summary line to xp_bugfix.log. 0 for never. Totals
+# since start are also logged when the server shuts down.
+stats_seconds: 60
+
+# Log verbosity: none, error, warning, info, debug, trace. Each level includes those above it.
+log_level: info
+
+# Rotate xp_bugfix.log past this size. Numbers can end with K, M or G; 0 disables rotation.
+log_max_file_size: 10M

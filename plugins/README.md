@@ -42,6 +42,7 @@ plugins:
   - "C:/path/to/xp_profiler.dll"
   - "C:/path/to/xp_pickpocket.dll"
   - "C:/path/to/xp_objectattributes.dll"
+  - "C:/path/to/xp_bugfix.dll"
 ```
 
 `xp_sqlite` and `xp_mysql` both register as `SQL`, so load one or the other - or change `class` in
