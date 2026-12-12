@@ -35,6 +35,30 @@ The path to the configuration may be optionally provided as a command-line argum
 NWN2ServerMod.exe <config-path>
 ```
 
+## Running as a Windows service
+
+NWN2ServerMod can install itself as a service, as NWNX4 did. The service starts the server, starts it again whenever it exits (a crash, a scheduled restart, a script calling shutdown), and on a service stop shuts it down cleanly before ending it.
+
+Run these from a Command Prompt opened with **Run as administrator**:
+
+```
+NWN2ServerMod.exe -installservice -account <user> [-serviceno N] [config-path]
+NWN2ServerMod.exe -startservice [-serviceno N]
+NWN2ServerMod.exe -stopservice [-serviceno N]
+NWN2ServerMod.exe -uninstallservice [-serviceno N]
+```
+
+- The service is named `NWN2ServerMod-N` (`-serviceno` defaults to 1). Several servers on one machine means several services, each with its own number and config.
+- The config path is stored in the service when it is installed, so install again after moving it.
+- `-account` is required: the Windows account the server normally runs under. The server reads its settings from that account's `Documents\Neverwinter Nights 2` and won't run as LocalSystem, even with `-home`. Windows needs the account's password for a service, so you're asked for it in a sign-in box (never on the command line), and the account is granted "Log on as a service".
+- The service installs as Manual, like NWNX4, so a new install isn't live at the next reboot. Set it to Automatic in `services.msc` once it's tested.
+- If the account's `nwn2player.ini` is missing when the service starts, it logs which account and path, and stops.
+- The service's own log is `server_log` if set, otherwise `NWN2ServerMod-N.log` next to `NWN2ServerMod.exe`.
+
+**Stopping.** With the [xp_srvadmin](plugins/README.md) plugin loaded, a service stop runs its whole shutdown sequence: the shutdown script, every player booted (saved, `OnClientLeave` run), then the server closes itself. Without it, the server's window is closed directly, as NWNX4 did. Either way, the server is ended if it is still running after `stop_timeout`. A Windows shutdown or reboot is handled the same way.
+
+**Restarting.** If the server fails to start, or exits within five minutes of starting, five times in a row, the service stops rather than restarting it forever. The log says why.
+
 ## Configuration Format
 
 The configuration is a YAML file which is described below.
@@ -52,6 +76,16 @@ debug_log: true
 std_log: false
 plugins:
   - C:/SomePath/To/MyPlugin.dll
+log_player_identities: true
+master_server: true
+master_servers:
+  - nwn2.mst.valhallalegends.com
+discord: https://discord.gg/YourInvite
+restart_on_exit: true
+restart_delay: 5
+stop_timeout: 180
+temp_dir: C:/SomePath/To/Temp
+cpu: 2
 ```
 
 ### server_exe (Required)
@@ -107,6 +141,128 @@ reported once. The server always boots; the only question is how long it takes.
 ### plugins (optional)
 
 A list of full paths to plugin DLLs to load. Each is loaded once all of NWN2ModLoader's own hooks are attached, in the order listed. If omitted, no plugins are loaded.
+
+### log_player_identities (optional)
+
+If `true`, the loader writes one line per connecting player recording the platform identity the
+client transmitted, and scripts can read the platform user id. Defaults to `true`. It only
+observes: vault folders, names and logins are unchanged.
+
+```
+player identity: platform_name='Iowanscott' platform=Steam (83) platform_user_id=76561190000000000
+modern_user_id='...' unique_id='a1b2c3...'
+```
+
+`platform_user_id` is the field worth having. EE replaced the pre-EE login name and CD key with a
+`UserInfo` struct, and only four of its fields cross: the connect packet carries one
+string, parsed back as `"%s.%s.%llu.%c"` - platform name, modern user id, platform user id,
+platform tag. That makes the platform user id the only stable per-account identifier a server
+receives, and the successor to `GetPCPublicCDKey()`. Scripts read it with:
+
+```c
+string sPlatformId = NWNXGetString("NWN2MOD", "PLATFORM_ID", GetPCPlayerName(oPC), 0);
+```
+
+It returns the id as a decimal string, `"0"` for a client that sent none (a legacy client), and `""`
+if no player of that name has connected since the server started. `NWN2MOD` is reserved by the
+loader for this; any other function name passes through to the plugins.
+
+`GetPCPublicCDKey()` itself no longer returns anything. Nothing in the engine calls
+`CNetLayerPlayerInfo::AddCDKey` or `SetCDKey` any more - both are dead code with no callers
+anywhere in the image - so `m_lstKeys` is always empty, `GetNumCDKeys()` is always 0, and
+`ExecuteCommandGetPCPublicCDKey` takes its empty-string branch for every player. **Any script that
+keys accounts, bans or authentication on the public CD key is comparing empty strings on EE.**
+
+The hook is on `UserInfo::EvaluateUniqueNameAndId`, found by a byte pattern that matches exactly
+once. If the lookup fails the loader log says so and nothing else is affected.
+
+### master_server (optional)
+
+If `true`, the server checks in with the NWN2 master server (`nwn2.mst.valhallalegends.com`, or
+those in `master_servers`) so NWNScry and the other server lists show it. Defaults to `true`; set it
+to `false` to keep the server off the lists.
+
+1.23 servers got this from xp_bugfix, which sent the server's own master server check-in to
+Skywing's master. EE no longer sends that check-in, though it still answers the master's queries.
+The loader sends it instead: the game port, every 5 minutes. The master then queries the server
+directly, so that port has to be reachable from outside, which it already is for players.
+
+The port is the one the game socket is bound to last. With `-port`, EE binds its default 5121
+first and then binds again at the `-port` value, so the port checked in is the `-port` value:
+
+```
+master_server: game socket bound to port 5121.
+master_server: game socket bound to port 5122.
+master_server: game port 5122; checking in with nwn2.mst.valhallalegends.com every 5 minutes.
+```
+
+The master remembers servers by IP and port, not by module. It keeps querying any address that
+answers, and for 7 days after an address goes quiet it still checks it hourly, listing it again if
+it answers. So with `false`, the server also ignores the master's queries (as NWNX4's xp_bugfix did
+through its reflector), and players' queries are still answered. An address the master already
+knew, say from a listed module that used this port before, shows as offline within 5 minutes and
+stays that way:
+
+```
+master_server: off; not checking in, and ignoring the master server's queries.
+master_server: ignored a query from the master server; it will list the server as offline.
+```
+
+### master_servers (optional)
+
+The master servers to check in with, each `host` or `host:port` (6121 if left out). One name or a
+list; IPv4 only. Defaults to Skywing's alone. A list replaces the default, so keep Skywing's in it
+to stay on NWNScry:
+
+```yaml
+master_servers:
+  - nwn2.mst.valhallalegends.com
+  - list.example.org:6121
+```
+
+A master that takes reports asks for one after each check-in, and the loader answers that the
+server is EE, with the list fields below. Skywing's master never asks and is sent the check-in
+only. The log says so the first time a master asks:
+
+```
+master_server: a list that asks is told this is an EE server with discord https://discord.gg/YourInvite.
+master_server: list.example.org takes reports; listed there as an EE server with discord https://discord.gg/YourInvite.
+```
+
+With `master_server: false`, queries from these masters' ports are ignored as well.
+
+### discord (optional)
+
+The server's Discord invite, for lists that show one: the link (`https://discord.gg/YourInvite`) or
+the bare code. Leave it out to list no invite.
+
+It is read again at every check-in, so a changed invite reaches the lists within 5 minutes with no
+restart. If the file can't be read just then, the last value stays. Nothing else in the config is
+read again.
+
+```
+master_server: the config changed; now reporting discord https://discord.gg/NewInvite.
+```
+
+### restart_on_exit (optional, service only)
+
+If `true`, the service starts the server again whenever it exits. Defaults to `true`. If `false`, the service stops when the server does.
+
+### restart_delay (optional, service only)
+
+Seconds to wait after the server exits before starting it again. Defaults to `5`.
+
+### stop_timeout (optional, service only)
+
+Seconds a service stop waits for the server to shut down cleanly before ending it. Defaults to `180`, enough for xp_srvadmin's shutdown script, boots and drain. It also sets how long Windows waits for the service when the machine shuts down, so reinstall the service after changing it.
+
+### temp_dir (optional)
+
+Sets `TEMP` and `TMP` for the server, which is where it puts `CURRENTGAME` and `LOGS`. A service doesn't get these from a start script. Same as NWNX4's `nwn2temp`.
+
+### cpu (optional)
+
+The CPU cores the server runs on, numbered from 0: one number (`cpu: 2`) or a list (`cpu: [2, 3]`). Applied after the plugins load, on every start and restart, so it wins over a plugin that sets its own.
 
 ## Plugins
 

@@ -247,6 +247,10 @@ private:
     void *_VirtualMachine;
 
     Config _Config;
+
+    /// Where _Config was read from. The master server check-in reads its fields from it again.
+    std::filesystem::path _ConfigPath;
+
     PluginManager _PluginManager;
 
     /// The host API struct, filled in once by the constructor.
