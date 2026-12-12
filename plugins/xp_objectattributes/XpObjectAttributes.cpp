@@ -43,18 +43,18 @@
 
 namespace
 {
-    // CNWSCreature's own copies.
+    // CNWSCreature's own copies, in m_cAppearance.
     namespace creature
     {
         constexpr size_t kStats                = 0x20D8;  // CNWSCreature::m_pStats
-        constexpr size_t kHeadVariation        = 0x1148;  // unsigned char
-        constexpr size_t kTailVariation        = 0x1149;
-        constexpr size_t kWingVariation        = 0x114A;
-        constexpr size_t kHairVariation        = 0x114B;
-        constexpr size_t kTint                 = 0x114C;  // NWN2_TintSet, 48 bytes
-        constexpr size_t kHeadTint             = 0x117C;
-        constexpr size_t kHairTint             = 0x11AC;
-        constexpr size_t kFacialHairVariation  = 0x18D6;
+        constexpr size_t kHeadVariation        = 0x1948;  // unsigned char
+        constexpr size_t kTailVariation        = 0x1949;
+        constexpr size_t kWingVariation        = 0x194A;
+        constexpr size_t kHairVariation        = 0x194B;
+        constexpr size_t kTint                 = 0x194C;  // NWN2_TintSet, 48 bytes
+        constexpr size_t kHeadTint             = 0x197C;
+        constexpr size_t kHairTint             = 0x19AC;
+        constexpr size_t kFacialHairVariation  = 0x20D6;
     }
 
     // CNWSCreatureStats, reached through CNWSCreature::m_pStats above.
