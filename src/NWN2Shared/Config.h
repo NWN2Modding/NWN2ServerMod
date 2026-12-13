@@ -49,6 +49,9 @@ struct Config
     /// <summary>The server's Discord invite, as a link or the bare code, for server lists that show one. Read again at every check-in, so it can be edited while the server runs.</summary>
     std::optional<std::string> discord;
 
+    /// <summary>The world this server is part of, for a world that runs several servers. Server lists show servers with the same name together. Read again at every check-in. Leave it out for a world of one server.</summary>
+    std::optional<std::string> world_name;
+
     /// <summary>Where players reach the server, as <c>IPv4:port</c>, for a server whose own traffic leaves from another address (a load balancer with separate outbound NAT). The lists show the server there and ask at that address to confirm it. Read at start-up. Leave it out otherwise.</summary>
     std::optional<std::string> listed_address;
 
@@ -100,6 +103,7 @@ struct YAML::convert<Config>
         node["master_server"] = c.master_server;
         node["master_servers"] = c.master_servers;
         node["discord"] = c.discord;
+        node["world_name"] = c.world_name;
         node["listed_address"] = c.listed_address;
         node["restart_on_exit"] = c.restart_on_exit;
         node["restart_delay"] = c.restart_delay;
@@ -143,6 +147,7 @@ struct YAML::convert<Config>
             c.master_servers = node["master_servers"].as<std::optional<std::vector<std::string>>>(std::nullopt);
         }
         c.discord = node["discord"].as<std::optional<std::string>>(std::nullopt);
+        c.world_name = node["world_name"].as<std::optional<std::string>>(std::nullopt);
         c.listed_address = node["listed_address"].as<std::optional<std::string>>(std::nullopt);
         c.restart_on_exit = node["restart_on_exit"].as<std::optional<bool>>(std::nullopt);
         c.restart_delay = node["restart_delay"].as<std::optional<int>>(std::nullopt);

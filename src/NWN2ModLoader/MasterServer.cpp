@@ -227,6 +227,7 @@ namespace
         };
 
         add("discord", config.discord);
+        add("world", config.world_name);
         add("address", config.listed_address);
         return fields;
     }
@@ -288,6 +289,11 @@ namespace
             {
                 (*g_logger)(Logger::Level::Warning, "master_server: discord '{}' isn't an invite code or a "
                             "discord.gg link; the lists will likely leave it out.", value);
+            }
+            else if (name == "world" && value.size() > 64)
+            {
+                (*g_logger)(Logger::Level::Warning, "master_server: world_name is over 64 characters; the lists "
+                            "will cut it there.");
             }
             else if (name == "address" && !LooksLikeAddress(value))
             {

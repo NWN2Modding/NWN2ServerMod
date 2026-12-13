@@ -10,7 +10,7 @@
 //
 // A master that wants more than Skywing's protocol carries asks for a report after the check-in.
 // The report marks the server as EE and carries the list fields from the config (the Discord
-// invite, so far). Skywing's master never asks, so it never gets one.
+// invite and the world's name, so far). Skywing's master never asks, so it never gets one.
 //
 // With listed_address, the report also states where players reach the server. The master then
 // asks at that address, on the game port, and is answered from the game socket.

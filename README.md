@@ -83,6 +83,7 @@ master_servers:
   - servers.nwn2legends.com
   - nwn2.mst.valhallalegends.com
 discord: https://discord.gg/YourInvite
+world_name: Your World
 listed_address: 203.0.113.7:5121
 restart_on_exit: true
 restart_delay: 5
@@ -245,12 +246,23 @@ The server's Discord invite, for lists that show one: the link (`https://discord
 the bare code. Leave it out to list no invite.
 
 It is read again at every check-in, so a changed invite reaches the lists within 5 minutes with no
-restart. If the file can't be read just then, the last value stays. Nothing else in the config is
-read again.
+restart. If the file can't be read just then, the last value stays. Only this and `world_name`
+are read again.
 
 ```
 master_server: the config changed; now reporting discord https://discord.gg/NewInvite.
 ```
+
+### world_name (optional)
+
+For a world that runs several servers: the world's name, the same on each of them. Lists show
+servers with the same name together, under that name. Leave it out for a world of one server.
+
+```yaml
+world_name: Your World
+```
+
+The lists cut it at 64 characters. Like `discord`, it is read again at every check-in.
 
 ### listed_address (optional)
 
