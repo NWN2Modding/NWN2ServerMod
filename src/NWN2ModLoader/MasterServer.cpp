@@ -129,7 +129,7 @@ namespace
     }
 
     /// A master's queries carry its own port, 6121 unless configured, where a player's game puts
-    /// its own. BNXI (server info) and BNDS (description) are 6 bytes; BNLM (name) adds a cookie
+    /// its own. BNXI (server info) and BNDS (description) are 6 bytes; BNES (name) adds a cookie
     /// byte.
     bool IsMasterQuery(const char* data, int length)
     {
@@ -146,7 +146,7 @@ namespace
         }
 
         return (length == 6 && (std::memcmp(data, "BNXI", 4) == 0 || std::memcmp(data, "BNDS", 4) == 0))
-            || (length == 7 && std::memcmp(data, "BNLM", 4) == 0);
+            || (length == 7 && std::memcmp(data, "BNES", 4) == 0);
     }
 
     /// BMRQ at the game port: a master confirming listed_address. The report goes back from the
