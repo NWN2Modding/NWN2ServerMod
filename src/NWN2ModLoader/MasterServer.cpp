@@ -16,6 +16,7 @@
 #include <cctype>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -63,6 +64,8 @@ namespace
     std::atomic<uint16_t> g_gamePort = 0;
     HANDLE g_portFound = nullptr;
     std::atomic<bool> g_loggedIgnore = false;
+    std::atomic<bool> g_loggedAnswer = false;
+    bool g_listed = true;
 
     // Variables, not constants, so the tests can shorten them.
     DWORD g_firstDelayMs = 60 * 1000; // let the module load first
@@ -83,7 +86,10 @@ namespace
 
     /// A field of the report: a name the master knows, and its value.
     using Fields = std::vector<std::pair<std::string, std::string>>;
-    Fields g_fields;    // as the config gave them at start-up
+    Fields g_fields;    // what a master is told; the game thread reads it too, under the lock
+    std::mutex g_fieldsLock;
+
+    std::vector<char> BuildReport(const char* token, uint16_t port, const Fields& fields);
 
     bool IsGameBind(const void* returnAddress)
     {
@@ -143,21 +149,52 @@ namespace
             || (length == 7 && std::memcmp(data, "BNLM", 4) == 0);
     }
 
-    /// Unlisted only. A dropped query is read past, so the game gets the next datagram, or the
-    /// 1 ms receive timeout its socket already uses, as if the query had never come.
+    /// BMRQ at the game port: a master confirming listed_address. The report goes back from the
+    /// game socket, so it leaves from the address players use, as the game's own replies do.
+    void AnswerReportRequest(SOCKET s, const char* request, const sockaddr* to, int toLength)
+    {
+        Fields fields;
+        {
+            std::lock_guard lock(g_fieldsLock);
+            fields = g_fields;
+        }
+
+        std::vector<char> report = BuildReport(request + 4, g_gamePort, fields);
+        ::sendto(s, report.data(), static_cast<int>(report.size()), 0, to, toLength);
+
+        if (!g_loggedAnswer.exchange(true))
+        {
+            (*g_logger)("master_server: a list asked at the game port and was answered; it lists the server at listed_address.");
+        }
+    }
+
+    /// Unlisted, drops the master's queries. Listed with listed_address, answers its report
+    /// request. Either packet is read past, so the game gets the next datagram, or the 1 ms
+    /// receive timeout its socket already uses, as if the packet had never come.
     int WSAAPI RecvFromHook(SOCKET s, char* buffer, int length, int flags, sockaddr* from, int* fromLength)
     {
         const int fromCapacity = fromLength ? *fromLength : 0;
         for (;;)
         {
             int received = g_realRecvFrom(s, buffer, length, flags, from, fromLength);
-            if (received <= 0 || s != g_gameSocket || (flags & MSG_PEEK) != 0
-                || !IsMasterQuery(buffer, received))
+            if (received <= 0 || s != g_gameSocket || (flags & MSG_PEEK) != 0)
             {
                 return received;
             }
 
-            if (!g_loggedIgnore.exchange(true))
+            if (g_listed)
+            {
+                if (received != 12 || std::memcmp(buffer, "BMRQ", 4) != 0 || !from || !fromLength)
+                {
+                    return received;
+                }
+                AnswerReportRequest(s, buffer, from, *fromLength);
+            }
+            else if (!IsMasterQuery(buffer, received))
+            {
+                return received;
+            }
+            else if (!g_loggedIgnore.exchange(true))
             {
                 (*g_logger)("master_server: ignored a query from the master server; it will list the server as offline.");
             }
@@ -190,6 +227,7 @@ namespace
         };
 
         add("discord", config.discord);
+        add("address", config.listed_address);
         return fields;
     }
 
@@ -209,6 +247,22 @@ namespace
 
         return value.size() >= 2 && value.size() <= 32
             && std::all_of(value.begin(), value.end(), [](unsigned char c) { return std::isalnum(c) || c == '-'; });
+    }
+
+    /// True for an IPv4 address and port, the only form a master takes for listed_address.
+    bool LooksLikeAddress(const std::string& value)
+    {
+        const auto colon = value.rfind(':');
+        in_addr address{};
+        if (colon == std::string::npos || ::inet_pton(AF_INET, value.substr(0, colon).c_str(), &address) != 1)
+        {
+            return false;
+        }
+
+        const std::string port = value.substr(colon + 1);
+        return !port.empty() && port.size() <= 5
+            && std::all_of(port.begin(), port.end(), [](unsigned char c) { return std::isdigit(c); })
+            && std::stoi(port) >= 1 && std::stoi(port) <= 65535;
     }
 
     std::string Describe(const Fields& fields)
@@ -234,6 +288,11 @@ namespace
             {
                 (*g_logger)(Logger::Level::Warning, "master_server: discord '{}' isn't an invite code or a "
                             "discord.gg link; the lists will likely leave it out.", value);
+            }
+            else if (name == "address" && !LooksLikeAddress(value))
+            {
+                (*g_logger)(Logger::Level::Warning, "master_server: listed_address '{}' isn't an IPv4 address and "
+                            "port, like 203.0.113.7:5121; the lists will ignore it.", value);
             }
         }
     }
@@ -342,6 +401,10 @@ namespace
                 {
                     (*g_logger)("master_server: the config changed; now reporting {}.", Describe(current));
                     WarnAboutFields(current);
+                    {
+                        std::lock_guard lock(g_fieldsLock);
+                        g_fields = current;
+                    }
                     fields = std::move(current);
                     for (Master& master : g_masters) { master.asked = false; }
                 }
@@ -479,7 +542,7 @@ namespace
         g_bindReturn = match + kBindReturnOffset;
     }
 
-    bool Hook(bool listed)
+    bool Hook(bool receive)
     {
         HMODULE ws2 = ::LoadLibraryW(L"ws2_32.dll");
         g_realBind = ws2 ? reinterpret_cast<BindFunc>(::GetProcAddress(ws2, "bind")) : nullptr;
@@ -496,7 +559,7 @@ namespace
         ::DetourTransactionBegin();
         ::DetourUpdateThread(::GetCurrentThread());
         ::DetourAttach(&(PVOID&)g_realBind, reinterpret_cast<PVOID>(&BindHook));
-        if (!listed)
+        if (receive)
         {
             ::DetourAttach(&(PVOID&)g_realRecvFrom, reinterpret_cast<PVOID>(&RecvFromHook));
         }
@@ -518,10 +581,14 @@ namespace nwn2mod
         g_logger = std::move(logger);
         g_configPath = std::move(configPath);
         const bool listed = config.master_server.value_or(true);
+        g_listed = listed;
+        g_fields = ListFields(config);
 
         ReadMasters(config);
 
-        if (!Hook(listed))
+        // The game's receive path is only touched when there is something to catch on it.
+        const bool answers = listed && config.listed_address && !Trim(*config.listed_address).empty();
+        if (!Hook(!listed || answers))
         {
             if (listed)
             {
@@ -549,7 +616,6 @@ namespace nwn2mod
         }
 
         // What a master that asks will be told. Read again before every check-in.
-        g_fields = ListFields(config);
         (*g_logger)("master_server: a list that asks is told this is an EE server with {}.", Describe(g_fields));
         WarnAboutFields(g_fields);
 

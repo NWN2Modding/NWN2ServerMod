@@ -83,6 +83,7 @@ master_servers:
   - servers.nwn2legends.com
   - nwn2.mst.valhallalegends.com
 discord: https://discord.gg/YourInvite
+listed_address: 203.0.113.7:5121
 restart_on_exit: true
 restart_delay: 5
 stop_timeout: 180
@@ -250,6 +251,32 @@ read again.
 ```
 master_server: the config changed; now reporting discord https://discord.gg/NewInvite.
 ```
+
+### listed_address (optional)
+
+Where players reach the server, as `IPv4:port`. Leave it out unless the lists show the server at
+the wrong address, or not at all.
+
+That happens when the server's own traffic leaves from a different address than players use, as
+behind a cloud load balancer with separate outbound NAT. The check-in is the one packet the
+server starts itself, so it arrives at the master from the outbound address:
+
+```yaml
+listed_address: 203.0.113.7:5121
+```
+
+With it set, the report states that address. The master doesn't take that on trust: it asks at
+the stated address, on the game port, and the loader answers from the game socket, so the answer
+leaves from the address players use, as the game's own replies do. The log says so the first time:
+
+```
+master_server: a list that asks is told this is an EE server with discord https://discord.gg/YourInvite, address 203.0.113.7:5121.
+master_server: a list asked at the game port and was answered; it lists the server at listed_address.
+```
+
+Adding the key needs a restart, because the loader only watches the game socket for the master's
+question when the key is set at start-up. Skywing's master has no report, so NWNScry still sees
+the outbound address.
 
 ### restart_on_exit (optional, service only)
 

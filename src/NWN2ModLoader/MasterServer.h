@@ -11,6 +11,9 @@
 // A master that wants more than Skywing's protocol carries asks for a report after the check-in.
 // The report marks the server as EE and carries the list fields from the config (the Discord
 // invite, so far). Skywing's master never asks, so it never gets one.
+//
+// With listed_address, the report also states where players reach the server. The master then
+// asks at that address, on the game port, and is answered from the game socket.
 
 #include <Config.h>
 #include <Logger.h>
@@ -23,7 +26,8 @@ namespace nwn2mod
     class MasterServer
     {
     public:
-        /// Hooks bind, plus recvfrom when unlisted, and starts the check-in thread when listed.
+        /// Hooks bind, plus recvfrom when unlisted or when listed_address is set, and starts the
+        /// check-in thread when listed.
         /// `configPath` is read again before each check-in, so the list fields can be edited
         /// while the server runs.
         static bool Install(std::shared_ptr<Logger> logger, const Config& config,
