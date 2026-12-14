@@ -59,6 +59,11 @@ fast_client_lookup: true
 # in step after WASD movement, for more updates. srv1 runs 0.999. 0 leaves it stock.
 facing_precision: 0.999
 
+# Not upstream; 1.23 needed no fix. A 1.23 server answers a server list's query with the module's
+# description. EE answers with its server info, which never gets the description, so lists show
+# the server without one. This copies it in each time a module loads.
+publish_module_description: true
+
 # How often fixes that keep statistics write a summary line to xp_bugfix.log. 0 for never. Totals
 # since start are also logged when the server shuts down.
 stats_seconds: 60

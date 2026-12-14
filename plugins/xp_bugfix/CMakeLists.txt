@@ -7,6 +7,7 @@ add_library(xp_bugfix SHARED
     FacingPrecision.cpp
     LazyItemAI.cpp
     MemoryConstants.cpp
+    ModuleDescription.cpp
     ObjectCache.cpp
     ScriptsRun.cpp
     ShutdownReport.cpp

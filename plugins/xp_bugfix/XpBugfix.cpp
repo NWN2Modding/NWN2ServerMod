@@ -22,6 +22,9 @@
 //   GetClientObjectByClientId, HasFeat patches -> fast_client_lookup   ClientLookup.cpp
 //   FacingPrecision        -> facing_precision      FacingPrecision.cpp
 //
+// Not from NWNX4: publish_module_description (ModuleDescription.cpp), for a field 1.23 sent in its
+// query reply and EE leaves empty.
+//
 // Each installed fix also logs its totals when the server shuts down (ShutdownReport.cpp).
 //
 // Not ported: DatabaseBufferCount, which capped CodeBase's buffers. EE's x64 campaign database is
@@ -57,6 +60,7 @@
 #include "FacingPrecision.h"
 #include "LazyItemAI.h"
 #include "MemoryConstants.h"
+#include "ModuleDescription.h"
 #include "ObjectCache.h"
 #include "ScriptsRun.h"
 #include "ShutdownReport.h"
@@ -72,7 +76,7 @@
 
 namespace
 {
-    constexpr const char* kVersion = "0.5.0";
+    constexpr const char* kVersion = "0.6.0";
 
     HMODULE GetOwnModule()
     {
@@ -135,6 +139,9 @@ namespace
         /// Stock 0.95, upstream 0.999. 0, or absent, leaves it stock.
         std::optional<double> facing_precision;
 
+        /// Not upstream: copy the module's description into the query reply, as 1.23 sent it.
+        std::optional<bool> publish_module_description;
+
         /// A gap between frames of this many ms or more gets a line saying where the time went.
         /// Needs ai_update_throttle. Defaults to 300; 0 for never.
         std::optional<int> long_frame_ms;
@@ -172,6 +179,8 @@ struct YAML::convert<XpBugfixConfig>
         c.discard_scripts_run = node["discard_scripts_run"].as<std::optional<bool>>(std::nullopt);
         c.fast_client_lookup = node["fast_client_lookup"].as<std::optional<bool>>(std::nullopt);
         c.facing_precision   = node["facing_precision"].as<std::optional<double>>(std::nullopt);
+        c.publish_module_description =
+            node["publish_module_description"].as<std::optional<bool>>(std::nullopt);
         c.long_frame_ms      = node["long_frame_ms"].as<std::optional<int>>(std::nullopt);
         c.stats_seconds      = node["stats_seconds"].as<std::optional<int>>(std::nullopt);
         c.log_level          = node["log_level"].as<std::optional<std::string>>(std::nullopt);
@@ -302,6 +311,16 @@ namespace
             else
             {
                 xpbugfix::InstallFacingPrecision(host, GetLogger(), static_cast<float>(facing));
+            }
+
+            if (config.publish_module_description.value_or(false))
+            {
+                xpbugfix::InstallModuleDescription(host, GetLogger());
+            }
+            else
+            {
+                GetLogger()("publish_module_description is off; the query reply has no module "
+                            "description, as stock.");
             }
 
             xpbugfix::InstallShutdownReport(host, GetLogger());
